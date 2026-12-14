@@ -128,7 +128,7 @@
 .col-h h2{margin:0;font-family:'Amiri',serif;font-weight:400;font-size:34px;line-height:1.1}
 .col-h small{display:block;font-size:11px;color:var(--tx3);margin-bottom:6px}
 .col-h .n{color:var(--tx3);font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:22px 12px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 12px} /* minmax: a long name never widens a column past the screen */
 .card{position:relative;display:block;cursor:pointer;outline:0;text-align:right}
 .card:nth-child(even){margin-top:36px}
 .card .fm{position:relative;aspect-ratio:3/4;border-radius:var(--arch);overflow:hidden;background:#151513;clip-path:inset(0 round 999px 999px 22px 22px);transition:filter .45s var(--ease)}
@@ -143,6 +143,8 @@
 .card .q svg{width:18px;fill:var(--wa);transition:fill .2s}
 .mk .card .q:hover{background:var(--wa);border-color:var(--wa);color:#03230f}
 .card .q:hover svg{fill:#03230f}
+/* phone: two cards a row, so the order pill is a little smaller and the name gives way */
+@container (max-width:899px){ .mk .card .q{height:34px;padding:0 11px 0 10px;gap:5px;font-size:13px} .card .q svg{width:16px} .card .nm{font-size:17px} }
 .card:focus-visible .fm{box-shadow:0 0 0 2px #e6e3da}
 @media (hover:hover){
   .card.rv.in:hover .m,.card:not(.rv):hover .m{transform:scale(1.06)}
@@ -345,7 +347,7 @@
   .fl{width:auto}
   .col{max-width:1440px;margin:0 auto;padding:60px 44px 10px}
   .col-h h2{font-size:56px}
-  .grid{grid-template-columns:repeat(4,1fr);gap:40px 26px}
+  .grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:40px 26px}
   .card:nth-child(even){margin-top:0}
   .card:nth-child(4n+2),.card:nth-child(4n+4){margin-top:60px}
   .card .nm{font-size:22px}
@@ -684,3 +686,28 @@ s{text-decoration:none;color:var(--tx3)}
   .bgflag{--flw:clamp(190px,calc((var(--H) / 2 - 250px) * 1.6),280px);left:auto;right:calc(27cqw - var(--flw) / 2);transform:none;width:var(--flw);
     top:calc(var(--H) * .14 - var(--flw) * .37)}
 }
+
+/* phone: the contact sits light in the corner, no card: the number with the WhatsApp mark, and a small grey line under it (Momen: «عاجقة… ساويها ابسط») */
+@container (max-width:899px){
+  .mk .hd-end{padding:0;border:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;align-items:flex-end;gap:3px;margin-top:6px}
+  .mk .st-h .hd-end .wa{width:auto;padding:0;font-size:14px;gap:6px;justify-content:flex-end}
+  .mk .st-h .hd-end .wa svg{width:15px;height:15px}
+  .mk .prom{width:auto;border:0;padding:0;font-size:10.5px;gap:5px;color:var(--tx3);justify-content:flex-end}
+  .mk .prom b{font-weight:500;color:var(--tx2);gap:4px}
+  .mk .prom i{height:9px}
+  .prom .tile svg{width:9px;height:11px}
+}
+
+/* phones: smooth first (Momen: «ماله smooth ابدا»). Measured on a 4x-slowed phone, these three cost the most:
+   the flag's cloth wave (stopped in mk.js; the flag sways as one piece instead), the dial ring's huge soft shadow, and the logo light that repeats every minute */
+@container (max-width:899px){
+  .bgflag{animation:flagSway 5s ease-in-out infinite alternate;will-change:transform}
+  .dial .bz{box-shadow:none;will-change:transform}
+}
+@keyframes flagSway{from{transform:translateX(-50%) translateY(0) rotate(-.7deg)}to{transform:translateX(-50%) translateY(-3px) rotate(.7deg)}}
+@media (max-width:899px){
+  .lg-set .lg-glint{animation:lgSweep 2.4s 3s 1 both;filter:none}
+}
+@media (prefers-reduced-motion:reduce){ .bgflag{animation:none} }
+/* the scroll fade: --sp is set on the runway and the words only, and does not pass down to their many children */
+@property --sp{syntax:'<number>';inherits:false;initial-value:0}

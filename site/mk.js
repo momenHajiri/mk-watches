@@ -53,6 +53,34 @@
     put: w => tx('readwrite', s => s.put(w)),
     del: code => tx('readwrite', s => s.delete(code)),
   };
+  // ---------- on the live site: the shared API (watches in the database, photos and videos uploaded) ----------
+  // The live pages set window.MK_API (build.mjs); opened as a local file, the store keeps using this browser's storage with the samples.
+  const API = window.MK_API || '';
+  const call = async (path, o = {}) => {
+    const r = await fetch(API + path, { credentials: 'same-origin', ...o, headers: { 'X-MK': '1', ...(typeof o.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...(o.headers || {}) } });
+    const d = r.headers.get('Content-Type')?.includes('json') ? await r.json().catch(() => ({})) : {};
+    if (!r.ok) throw Object.assign(new Error(d.error || 'http ' + r.status), { status: r.status, data: d });
+    return d;
+  };
+  // a new photo or video goes up in parts of the size the server names, then is marked whole
+  const upload = async (blob, onPart) => {
+    const { id, part, parts } = await call('/media', { method: 'POST', body: JSON.stringify({ type: blob.type || 'application/octet-stream', size: blob.size }) });
+    for (let n = 0; n < parts; n++) { await call(`/media/${id}/${n}`, { method: 'PUT', body: blob.slice(n * part, (n + 1) * part), headers: { 'Content-Type': 'application/octet-stream' } }); onPart?.(); }
+    return (await call(`/media/${id}/done`, { method: 'POST' })).id;
+  };
+  const Remote = {
+    all: () => call('/watches'),
+    async put(w, onProgress) {
+      const fresh = (w.media || []).filter(m => m.blob && !m.id);
+      let done = 0; onProgress?.(0, fresh.length);
+      for (const m of fresh) { m.id = await upload(m.blob); m.src = '/m/' + m.id; onProgress?.(++done, fresh.length); }
+      await call('/watches/' + encodeURIComponent(w.code), { method: 'PUT', body: JSON.stringify({ name: w.name, desc: w.desc || '', feats: w.feats || [], trend: !!w.trend, ord: w.ord || 0, media: (w.media || []).map(m => ({ t: m.t, id: m.id })) }) });
+    },
+    del: code => call('/watches/' + encodeURIComponent(code), { method: 'DELETE' }),
+    me: () => call('/me').then(() => true, e => { if (e.status === 401) return false; throw e; }),
+    login: password => call('/login', { method: 'POST', body: JSON.stringify({ password }) }),
+  };
+  const Data = API ? Remote : DB;
   const urls = new WeakMap();
   const src = m => { if (m.src) return m.src; if (m.blob) { if (!urls.has(m.blob)) urls.set(m.blob, URL.createObjectURL(m.blob)); return urls.get(m.blob); } return ''; };
 
@@ -134,7 +162,7 @@
       if (o.data) { if (!o.state) this.s.state = 'ready'; this.renderAll(); if (o.open) setTimeout(() => this.openPop(o.open), 50); }
       else this.fetch();
     }
-    fetch() { DB.all().then(d => { this.data = d; this.s.state = 'ready'; this.renderAll(); const c = new URLSearchParams(location.search).get('w'); if (c && d.some(w => w.code === c)) setTimeout(() => this.openPop(c), 400); }).catch(() => { this.s.state = 'error'; this.renderAll(); }); }
+    fetch() { Data.all().then(d => { this.data = d; this.s.state = 'ready'; this.renderAll(); const c = new URLSearchParams(location.search).get('w'); if (c && d.some(w => w.code === c)) setTimeout(() => this.openPop(c), 400); }).catch(() => { this.s.state = 'error'; this.renderAll(); }); }
     render() {
       this.el.innerHTML = `<div class="mk st">
         <header class="st-h">${this.o.logo ? `<a class="logo" href="#" aria-label="MK Watches"><img src="${this.o.logo}" alt="MK Watches"></a>` : (() => { const n = new Date(), s = n.getSeconds(), P = '../brand/logo-parts/'; let d = 608 - ((n.getHours() % 12) * 60 + n.getMinutes() + s / 60); d = d > 360 ? d - 720 : d <= -360 ? d + 720 : d; /* minutes from the visitor's time to 10:08, the K */ return `<a class="logo lg-set" href="#" aria-label="MK Watches" style="--lg:url('${LOGO_MASK}');--m0:${(-d * 6).toFixed(1)}deg;--h0:${(-d / 2).toFixed(1)}deg;--dir:${d < 0 ? -1 : 1};--lg-gd:${s > 54 ? 120 - s : 60 - s}s" onmouseenter="this.classList.remove('lg-wind');void this.offsetWidth;this.classList.add('lg-wind')"><img src="${LOGO}" alt="MK Watches"><span class="lg-parts" aria-hidden="true"><img class="lg-base" src="${P}base.png" alt=""><img class="lg-hr" src="${P}hour.png" alt=""><img class="lg-mn" src="${P}minute.png" alt=""></span><i class="lg-glint"></i></a>`; })()}
@@ -169,6 +197,8 @@
           <div data-grid></div></section>`;
       this.s.i = Math.min(this.s.i, this.hot().length - 1); this.pos = this.s.i;
       this.place(); this.renderFilters(); this.renderGrid(); this.watchScroll();
+      // on a phone the flag's cloth wave (redrawn every frame) stops; the whole flag sways instead, which costs the phone nothing (mk.css)
+      if (matchMedia('(max-width: 899px)').matches) this.el.querySelector('.bgflag svg')?.pauseAnimations?.();
       // the first-visit entrance holds its last frame (fill: both), which would freeze the dial's turn; once it has played, take it off so every turn animates
       if (intro) setTimeout(() => this.el.querySelectorAll('.runway.intro,.hero-tx.intro').forEach(x => x.classList.remove('intro')), 2600);
     }
@@ -178,7 +208,7 @@
       this.el.querySelector('[data-runway]')?.style.setProperty('--pos', pos);
       // the bezel carries the watches' numbers; the one under the pip is lit
       const bz = this.el.querySelector('.dial .bz');
-      if (bz) { const want = new Set(); for (let k = pos - 5; k <= pos + 5; k++) want.add(k);
+      if (bz) { const want = new Set(), span = n > 1 ? 5 : 0; for (let k = pos - span; k <= pos + span; k++) want.add(k); // a lone watch shows only its own number
         bz.querySelectorAll('.nu').forEach(x => { if (!want.has(+x.dataset.j)) x.remove(); else want.delete(+x.dataset.j); });
         want.forEach(k => bz.insertAdjacentHTML('beforeend', `<i class="nu" data-j="${k}" style="--j:${k}"><s style="--m:1"></s><s style="--m:2"></s><s style="--m:3"></s><s style="--m:4"></s><b>${String((((k % n) + n) % n) + 1).padStart(2, '0')}</b></i>`));
         bz.querySelectorAll('.nu').forEach(x => x.classList.toggle('on', +x.dataset.j === pos)); }
@@ -190,6 +220,7 @@
         set(f, cont); // slide off the edge first, then come round from the other side
         clearTimeout(f.t); f.t = setTimeout(() => { f.classList.add('snap'); set(f, o); void f.offsetWidth; f.classList.remove('snap'); }, 520);
       });
+      this.el.querySelectorAll('[data-go]').forEach(b => { b.style.visibility = n > 1 ? '' : 'hidden'; }); // nothing to turn to
       const w = d[i];
       this.el.querySelector('[data-num]').textContent = String(i + 1).padStart(2, '0'); this.el.querySelector('[data-tot]').textContent = '/ ' + String(n).padStart(2, '0');
       this.tk = 0; this.el.querySelector('[data-runway]')?.style.setProperty('--tk', 0);
@@ -272,16 +303,22 @@
       if (!hero || reduced()) return;
       const box = sc === document.scrollingElement ? window : sc;
       if (this.offScroll) this.offScroll();
-      const on = () => {
+      // once a frame at most: read first, then write; --sp goes only on the two pieces that move (it does not inherit, see mk.css),
+      // so a scroll step no longer restyles every mark on the dial (phones stuttered)
+      const fb = this.el.querySelector('[data-filters]'), cue = this.el.querySelector('.cue'), moving = this.el.querySelectorAll('.runway,.hero-tx');
+      let raf = 0;
+      const update = () => {
+        raf = 0;
         const y = sc.scrollTop, h = hero.offsetHeight, p = Math.max(0, Math.min(1, y / h));
-        hero.style.setProperty('--sp', p.toFixed(3));
+        const top = sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top, stuck = fb ? fb.getBoundingClientRect().top - top <= 1 : false;
+        moving.forEach(m => m.style.setProperty('--sp', p.toFixed(3)));
         if (marq) marq.style.transform = `translateX(${(y * .6) % 1200}px)`;
-        this.el.querySelector('.cue')?.classList.toggle('hide', y > 40);
+        cue?.classList.toggle('hide', y > 40);
         // «شو طلبك؟» stays pinned at the top once it is reached, and shrinks to its chips
-        const fb = this.el.querySelector('[data-filters]');
-        if (fb) { const top = sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top; fb.classList.toggle('stuck', fb.getBoundingClientRect().top - top <= 1); }
+        fb?.classList.toggle('stuck', stuck);
       };
-      box.addEventListener('scroll', on, { passive: true }); on();
+      const on = () => { if (!raf) raf = requestAnimationFrame(update); };
+      box.addEventListener('scroll', on, { passive: true }); update();
       this.offScroll = () => box.removeEventListener('scroll', on);
     }
     go(step) {
@@ -494,7 +531,7 @@
       });
       el.addEventListener('change', e => this.files(e));
       el.addEventListener('keydown', e => {
-        if (e.key === 'Escape') this.layer('');
+        if (e.key === 'Escape' && !this.el.querySelector('.gate')) this.layer('');
         if (e.key === 'Enter' && e.target.dataset.part === 'nv') { e.preventDefault(); this.addVal(+e.target.dataset.fi); }
       });
       this.data = o.data || [];
@@ -504,10 +541,25 @@
         if (o.dialog === 'add') this.form();
         if (o.dialog === 'edit') this.form(this.data[0]);
         if (o.dialog === 'delete') this.confirmDel(this.data[0]?.code);
-      } else DB.all().then(d => { this.data = d; this.s.state = 'ready'; this.renderList(); }).catch(() => { this.s.state = 'error'; this.renderList(); });
+      } else if (API) Remote.me().then(ok => ok ? this.load() : this.gate(), () => { this.s.state = 'error'; this.renderList(); });
+      else this.load();
     }
-    save(w) { return this.o.data ? Promise.resolve() : DB.put(w); }
-    remove(code) { return this.o.data ? Promise.resolve() : DB.del(code); }
+    load() { Data.all().then(d => { this.data = d; this.s.state = 'ready'; this.renderList(); }).catch(e => { if (e.status === 401) return this.gate(); this.s.state = 'error'; this.renderList(); }); }
+    // on the live site the dashboard asks for its password first (it stays signed in for 30 days on that device)
+    gate(msg = '') {
+      this.layer(`<div class="mk-modal gate"><form class="dlg" data-login aria-label="دخول الداشبورد">
+        <div class="dlg-b" style="text-align:center"><img src="${this.o.logo || LOGO}" alt="MK Watches" style="width:120px;margin:6px auto 4px;display:block">
+          <h3 style="margin:0 0 4px">دخول الداشبورد</h3><p style="margin:0 0 14px;color:var(--tx3);font-size:13px">لمؤمن وكريم بس</p>
+          <input class="in" type="password" name="pw" autocomplete="current-password" placeholder="كلمة السر" required style="width:100%;text-align:center">
+          <p class="err" data-gerr style="min-height:18px;margin:8px 0 0;color:#ff8a80;font-size:13px">${esc(msg)}</p></div>
+        <div class="dlg-f"><button class="btn btn-silver btn-sm" type="submit">دخول</button></div></form></div>`);
+      const fm = this.el.querySelector('[data-login]'); fm.pw.focus();
+      fm.onsubmit = e => { e.preventDefault(); const b = fm.querySelector('button'); b.disabled = true; b.textContent = 'لحظة…';
+        Remote.login(fm.pw.value).then(() => { this.layer(''); this.load(); }, err => this.gate(err.status === 429 ? `جرّبت كتير غلط. استنّى ${err.data?.minutes || 15} دقيقة وجرّب كمان مرة` : err.status === 401 ? 'كلمة السر غلط' : 'ما في نت، أو في مشكلة. جرّب كمان مرة')); };
+    }
+    // saving waits for the upload on the live site; a lost session asks for the password again
+    save(w, onProgress) { if (this.o.data) return Promise.resolve(); return API ? Remote.put(w, onProgress).catch(e => { if (e.status === 401) this.gate('انتهت الجلسة، فوت كمان مرة'); throw e; }) : DB.put(w); }
+    remove(code) { return this.o.data ? Promise.resolve() : Data.del(code).catch(e => { if (e?.status === 401) this.gate('انتهت الجلسة، فوت كمان مرة'); throw e; }); }
     render() {
       const store = this.o.storeUrl || 'index.html';
       this.el.innerHTML = `<div class="mk"><div class="db">
@@ -537,10 +589,10 @@
       if ('add' in ds) this.form();
       else if ('edit' in ds && w) this.form(w);
       else if ('del' in ds && w) this.confirmDel(w.code);
-      else if ('trend' in ds && w) { const n = { ...w, trend: !w.trend }; this.save(n).then(() => { this.data = this.data.map(x => x.code === n.code ? n : x); this.renderList(); this.toast(n.trend ? 'صارت تريند، وبتنعرض بأول الموقع' : 'انشالت من التريند'); }); }
+      else if ('trend' in ds && w) { const n = { ...w, trend: !w.trend }; this.save(n).then(() => { this.data = this.data.map(x => x.code === n.code ? n : x); this.renderList(); this.toast(n.trend ? 'صارت تريند، وبتنعرض بأول الموقع' : 'انشالت من التريند'); }).catch(e => e?.status !== 401 && this.toast('ما انحفظ: تأكد من النت وجرّب كمان مرة')); }
       else if ('tg' in ds) { this.f.trend = !this.f.trend; b.classList.toggle('on', this.f.trend); b.setAttribute('aria-checked', this.f.trend); }
       else if ('close' in ds) { if (b === e.target || b.tagName === 'BUTTON') this.layer(''); }
-      else if (ds.yes) this.remove(ds.yes).then(() => { this.data = this.data.filter(x => x.code !== ds.yes); this.layer(''); this.renderList(); this.toast('انحذفت الساعة'); });
+      else if (ds.yes) this.remove(ds.yes).then(() => { this.data = this.data.filter(x => x.code !== ds.yes); this.layer(''); this.renderList(); this.toast('انحذفت الساعة'); }).catch(e => e?.status !== 401 && this.toast('ما انحذفت: تأكد من النت وجرّب كمان مرة'));
       else if (ds.first) { const m = this.f.media.splice(+ds.first, 1)[0]; this.f.media.unshift(m); this.paintMedia(); }
       else if (ds.rm) { this.f.media.splice(+ds.rm, 1); this.paintMedia(); }
       else if (ds.addv !== undefined) this.addVal(+ds.addv);
@@ -573,16 +625,17 @@
     }
     files(e) {
       if (!e.target.matches('[data-file]')) return;
-      [...e.target.files].forEach(file => {
-        if (file.type.startsWith('video/')) { this.f.media.push({ t: 'vid', blob: file }); this.paintMedia(); return; }
-        const img = new Image(), r = new FileReader();
-        r.onload = () => { img.onload = () => { // photos shrink to 1600px: sharp enough for the magnifier, light enough to load fast
-          const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      const list = [...e.target.files]; e.target.value = '';
+      // photos shrink to 1600px: sharp enough for the magnifier, light enough to load fast; they keep the order they were picked in
+      const shrink = file => new Promise(res => { const img = new Image(), r = new FileReader();
+        r.onload = () => { img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
           cv.width = img.width * k; cv.height = img.height * k; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-          cv.toBlob(bl => { this.f.media.push({ t: 'img', blob: bl }); this.paintMedia(); }, 'image/jpeg', .86); }; img.src = r.result; };
-        r.readAsDataURL(file);
-      });
-      e.target.value = '';
+          cv.toBlob(bl => res(bl && { t: 'img', blob: bl }), 'image/jpeg', .86); }; img.onerror = () => res(null); img.src = r.result; };
+        r.readAsDataURL(file); });
+      const big = list.filter(f => f.type.startsWith('video/') && API && f.size > 100 * 1024 * 1024);
+      if (big.length) this.toast('في فيديو أكبر من 100 ميغا: بعته لحالك عالواتساب ونزّله من هنيك، بيصغر');
+      Promise.all(list.filter(f => !big.includes(f)).map(f => f.type.startsWith('video/') ? { t: 'vid', blob: f } : shrink(f)))
+        .then(ms => { if (!this.f) return; this.f.media.push(...ms.filter(Boolean)); this.paintMedia(); });
     }
     nextCode() { const n = Math.max(0, ...this.data.map(w => +String(w.code).replace(/\D/g, '') || 0)) + 1; return 'MK-' + String(n).padStart(2, '0'); }
     form(w) {
@@ -614,11 +667,14 @@
       if (!name) return;
       const w = { ...f, name, desc: String(f.desc || '').trim(), feats: (f.feats || []).map(x => ({ k: String(x.k).trim(), vs: [...new Set([...x.vs, x.nv].map(v => String(v || '').trim()).filter(Boolean))] })).filter(x => x.k && x.vs.length) };
       if (!this.editing) w.ord = Math.max(0, ...this.data.map(x => x.ord || 0)) + 1;
-      this.save(w).then(() => {
+      const sb = this.el.querySelector('[data-save]'), sbt = sb?.textContent;
+      if (sb) { sb.disabled = true; sb.textContent = 'عم يحفظ…'; }
+      this.save(w, (i, n) => { if (sb && n) sb.textContent = `عم يرفع ${i} من ${n}…`; }).then(() => {
         if (this.editing) this.data = this.data.map(x => x.code === this.editing ? w : x);
         else { this.data.unshift(w); this.justAdded = w.code; }
         this.layer(''); this.renderList(); this.toast(this.editing ? 'انحفظ التعديل' : 'انضافت الساعة، وصارت بالمتجر'); this.f = null;
-      }).catch(() => this.toast('ما انحفظت: المساحة ما كفّت، جرّب فيديو أقصر'));
+      }).catch(e => { if (sb) { sb.disabled = false; sb.textContent = sbt; } if (e?.status === 401) return;
+        this.toast(!API ? 'ما انحفظت: المساحة ما كفّت، جرّب فيديو أقصر' : e?.message === 'size' ? 'ما انحفظت: في فيديو أكبر من 100 ميغا، بعته لحالك عالواتساب وحمّله من هنيك، بيصغر' : 'ما انحفظت: تأكد من النت وجرّب كمان مرة'); });
     }
     confirmDel(code) {
       const w = this.data.find(x => x.code === code); if (!w) return;

@@ -711,3 +711,31 @@ s{text-decoration:none;color:var(--tx3)}
 @media (prefers-reduced-motion:reduce){ .bgflag{animation:none} }
 /* the scroll fade: --sp is set on the runway and the words only, and does not pass down to their many children */
 @property --sp{syntax:'<number>';inherits:false;initial-value:0}
+
+/* phone fixes (Momen, 15 Dec 2026):
+   the words block sat over the arrows on short phones and ate their taps: it lets taps through, only its buttons take them;
+   the arrows are bigger to hit, a press shows at once, and a tap no longer leaves them stuck white (hover only where there is a mouse);
+   the name keeps clear air above its description; the flag fades softer at its sides and sits higher */
+.hero-tx{pointer-events:none}
+.hero-tx .cur,.hero-tx .cue{pointer-events:auto}
+.mk .rw-nav .ico{position:relative;transition:transform .15s var(--ease),background .2s,color .2s}
+.mk .rw-nav .ico:before{content:"";position:absolute;inset:-8px}
+.mk .rw-nav .ico:active{transform:scale(.88);background:#fff;color:#000;border-color:#fff}
+@media (hover:none){ .mk .rw-nav .ico:hover{background:rgba(10,10,9,.55);color:inherit;border-color:rgba(255,255,255,.22)} .mk .rw-nav .ico:active{background:#fff;color:#000;border-color:#fff} }
+@container (max-width:899px){
+  .mk .rw-nav{gap:18px}
+  .mk .rw-nav .ico{width:42px;height:42px;border-color:rgba(255,255,255,.3)}
+  .mk .rw-nav .ico svg{width:18px;height:18px}
+  .cur .nm+.ds,.cur .nm+.sub{margin-top:12px}
+  .bgflag{width:64cqw;top:max(-22px,calc(94px - 23.7cqw + (var(--H,844px) - 844px) * .54));
+    -webkit-mask:linear-gradient(90deg,transparent,#000 42%,#000 58%,transparent),linear-gradient(180deg,transparent 4%,#000 36%,#000 50%,transparent 94%);-webkit-mask-composite:source-in;
+    mask:linear-gradient(90deg,transparent,#000 42%,#000 58%,transparent),linear-gradient(180deg,transparent 4%,#000 36%,#000 50%,transparent 94%);mask-composite:intersect}
+}
+/* short phones (an iPhone SE, 667 tall): the words would ride up over the arrows; they drop the values line, keep two lines of description, and sit tighter */
+@media (max-width:899px) and (max-height:760px){
+  .cur .sub{display:none}
+  .cur .ds{-webkit-line-clamp:2}
+  .cur .ctas{margin-top:12px}
+  .mk .cue{margin-top:12px}
+}
+@container (max-width:899px){ @media (max-height:760px){ .hero{--H:760px} } }

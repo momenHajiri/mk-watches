@@ -1,0 +1,56 @@
+/* ===== the logo keeps time =====
+   The K's two arms are the watch's hands. ../brand/logo-parts/ holds the real logo cut into
+   three layers (base, hour hand, minute hand: pixels of logo.png, nothing redrawn), stacked
+   over the logo and turned round the pivot. When they come to rest at 10:08 they form the K,
+   and the plain logo takes over again.
+   Variables set in mk.js: --lg mask (logo alpha), --m0 / --h0 where the hands start,
+   --dir which way they wind (1 / -1), --lg-gd seconds until the next real minute. */
+@property --lg-a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.st-h .logo,.lg-demo .logo{position:relative;display:block}
+.logo .lg-parts{position:absolute;inset:0;pointer-events:none;display:none}
+.logo .lg-parts img{position:absolute;inset:0;width:100%;height:100%;display:block;max-width:none}
+.lg-hr,.lg-mn{transform-origin:55.14% 52.05%;will-change:transform}
+
+/* the white light that runs round the dial, clipped to the logo */
+.lg-glint{position:absolute;inset:0;pointer-events:none;
+  -webkit-mask:var(--lg) center/contain no-repeat;mask:var(--lg) center/contain no-repeat;
+  background:conic-gradient(from calc(var(--lg-a) - 40deg) at 55.14% 52.05%,transparent 0deg,rgba(255,255,255,0) 4deg,rgba(255,255,255,.95) 38deg,#fff 40deg,transparent 41deg);
+  filter:drop-shadow(0 0 4px rgba(255,255,255,.7));opacity:0}
+@keyframes lgSweep{0%{--lg-a:0deg;opacity:0;animation-timing-function:cubic-bezier(.45,0,.2,1)}10%{opacity:1}86%{opacity:1}100%{--lg-a:360deg;opacity:0}}
+/* once a minute, on the visitor's real minute */
+@keyframes lgMinute{0%{--lg-a:0deg;opacity:0;animation-timing-function:cubic-bezier(.45,0,.2,1)}.5%{opacity:1}3.4%{opacity:1}4%{--lg-a:360deg;opacity:0}100%{--lg-a:360deg;opacity:0}}
+@keyframes lgPartsOff{from{visibility:visible}to{visibility:hidden}}
+@keyframes lgMainOn{from{opacity:0}to{opacity:1}}
+/* same steps under a second name, so the hover replays them (a browser only restarts an animation whose name changes) */
+@keyframes lgPartsOff2{from{visibility:visible}to{visibility:hidden}}
+@keyframes lgMainOn2{from{opacity:0}to{opacity:1}}
+/* the tick when the hands lock: a small white bloom on the pivot */
+.lg-set::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at 55.14% 52.05%,#fff 0,rgba(255,255,255,.55) 2.2%,rgba(255,255,255,.12) 6%,transparent 11%)}
+@keyframes lgTick{0%{opacity:0;transform:scale(.6)}25%{opacity:1}100%{opacity:0;transform:scale(1.4)}}
+
+/* ---------- «ضبط الوقت» (Momen picked it, 14 Dec 2026): the hands start at the visitor's own time and are wound to 10:08 ---------- */
+.lg-set .lg-parts{display:block;animation:lgPartsOff 0s 3s both}
+.lg-set>img{animation:lgMainOn 0s 3s both}
+.lg-set .lg-base{animation:lgBaseIn .8s ease-out both}
+@keyframes lgBaseIn{from{opacity:0;filter:brightness(.35)}to{opacity:1;filter:none}}
+.lg-set .lg-mn{animation:lgWindM 2.7s .25s both}
+.lg-set .lg-hr{animation:lgWindH 2.7s .25s both}
+@keyframes lgWindM{0%{transform:rotate(var(--m0));animation-timing-function:cubic-bezier(.22,.7,.22,1)}86%{transform:rotate(calc(var(--dir) * 2.5deg));animation-timing-function:cubic-bezier(.4,0,.3,1.6)}100%{transform:rotate(0deg)}}
+@keyframes lgWindH{0%{transform:rotate(var(--h0));animation-timing-function:cubic-bezier(.22,.7,.22,1)}86%{transform:rotate(calc(var(--dir) * .6deg));animation-timing-function:ease-out}100%{transform:rotate(0deg)}}
+.lg-set::after{animation:lgTick .7s 2.55s ease-out both}
+.lg-set .lg-glint{animation:lgSweep 2.4s 3s 1 both,lgMinute 60s var(--lg-gd,60s) infinite}
+/* hover: an hour goes by — the minute hand once round, the hour hand one hour — and back at 10:08 */
+.lg-set.lg-wind .lg-parts{animation:lgPartsOff2 0s 1.5s both}
+.lg-set.lg-wind>img{animation:lgMainOn2 0s 1.5s both}
+.lg-set.lg-wind .lg-base{animation:none}
+.lg-set.lg-wind .lg-mn{animation:lgHourM 1.5s both}
+.lg-set.lg-wind .lg-hr{animation:lgHourH 1.5s both}
+.lg-set.lg-wind::after{animation:lgTick .6s 1.25s ease-out both}
+@keyframes lgHourM{0%{transform:rotate(-360deg);animation-timing-function:cubic-bezier(.5,0,.25,1)}85%{transform:rotate(2.5deg);animation-timing-function:ease-in-out}100%{transform:rotate(0deg)}}
+@keyframes lgHourH{0%{transform:rotate(-30deg);animation-timing-function:cubic-bezier(.5,0,.25,1)}85%{transform:rotate(.4deg)}100%{transform:rotate(0deg)}}
+
+@media (prefers-reduced-motion:reduce){
+  .logo .lg-parts,.lg-set::after,.lg-glint{display:none!important}
+  .logo>img{animation:none!important;-webkit-mask:none!important;mask:none!important;opacity:1!important}
+}
